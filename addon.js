@@ -1,5 +1,6 @@
 const { addonBuilder } = require('stremio-addon-sdk');
 const axios = require('axios');
+const { buildStreams } = require('./stream-output');
 
 // ─── API Mirrors ─────────────────────────────────────────
 const YTS_MIRRORS = [
@@ -74,16 +75,6 @@ const manifest = {
 const builder = new addonBuilder(manifest);
 
 // ─── Helpers ─────────────────────────────────────────────
-function getBaseUrl() {
-    if (process.env.RENDER_EXTERNAL_URL) return process.env.RENDER_EXTERNAL_URL;
-    if (process.env.SPACE_ID) {
-        const [user, name] = process.env.SPACE_ID.toLowerCase().split('/');
-        return `https://${user}-${name.replace(/\//g, '-')}.hf.space`;
-    }
-    const port = process.env.PORT || 3000;
-    return `http://localhost:${port}`;
-}
-
 function formatSize(bytes) {
     if (!bytes) return '';
     const num = typeof bytes === 'string' ? parseInt(bytes) : bytes;
@@ -651,86 +642,10 @@ async function fetchStremioAddon(sourceName, baseUrl, type, id) {
 }
 
 // ─── Dedup + Build Streams ───────────────────────────────
-const QUALITY_RANKS = {
-    '2160P': 7, '4K': 7, 'UHD': 7,
-    '1080P': 6,
-    '720P': 5,
-    '480P': 4,
-    'BDRIP': 3, 'HDRIP': 3, 'WEBRIP': 3, 'WEB-DL': 3, 'BLURAY': 3, 'HDTV': 3,
-    '?': 1, 'CAM': 0, 'TS': 0, 'TELESYNC': 0,
-};
-
-function getQualityRank(qualityStr) {
-    if (!qualityStr) return 1;
-    const q = qualityStr.toUpperCase();
-    for (const [key, rank] of Object.entries(QUALITY_RANKS)) {
-        if (q.includes(key)) return rank;
-    }
-    return 1;
-}
-
-function buildStreams(torrents, baseUrl) {
-    const streams = [];
-    const deduplicated = new Map();
-
-    for (const t of torrents) {
-        if (!t.hash) continue;
-        const hash = t.hash.toLowerCase();
-        if (deduplicated.has(hash)) {
-            const existing = deduplicated.get(hash);
-            if (!existing.source.includes(t.source)) existing.source += ` + ${t.source}`;
-            existing.seeds = Math.max(existing.seeds || 0, t.seeds || 0);
-            if (t.title && t.title.length > (existing.title?.length || 0)) existing.title = t.title;
-        } else {
-            deduplicated.set(hash, { ...t, hash });
-        }
-    }
-
-    const uniqueTorrents = Array.from(deduplicated.values());
-    uniqueTorrents.sort((a, b) => {
-        const rankA = getQualityRank(a.quality || parseQuality(a.title));
-        const rankB = getQualityRank(b.quality || parseQuality(b.title));
-        if (rankA !== rankB) return rankB - rankA;
-        return (b.seeds || 0) - (a.seeds || 0);
-    });
-
-    for (const t of uniqueTorrents) {
-        const quality = t.quality || parseQuality(t.title);
-        let info = '';
-        if (t.codec) info += `${t.codec}`;
-        if (t.audio) info += info ? ` ${t.audio}ch` : `${t.audio}ch`;
-        if (t.size) info += info ? ` | ${t.size}` : `${t.size}`;
-        info += info ? ` | ${t.seeds}` : `${t.seeds}`;
-
-        const displayName = info
-            ? `${quality} | ${info} | ${t.source || 'Unknown'}`
-            : `${quality} | ${t.source || 'Unknown'}`;
-        const displayDescription = t.title || 'Torrent stream';
-        const filename = t.title || undefined;
-
-        streams.push({
-            url: `${baseUrl}/stream/${t.hash}`,
-            // Remux/Jellyfin consumes Stremio's name + description fields
-            // when presenting addon streams. Keep title too for older clients.
-            name: displayName,
-            title: displayDescription,
-            description: displayDescription,
-            behaviorHints: {
-                bingeGroup: `render-proxy-${quality}`,
-                notWebReady: true,
-                ...(filename ? { filename } : {}),
-            },
-        });
-    }
-    return streams;
-}
-
 // ─── Stream Handler ──────────────────────────────────────
 builder.defineStreamHandler(async ({ type, id }) => {
-    console.log(`\n[Stream] type=${type} id=${id}`);
-    const baseUrl = getBaseUrl();
-
     try {
+        console.log(`\n[Stream] type=${type} id=${id}`);
         if (type === 'movie') {
             // ─── WAVE 1: Primary sources (fastest) ───
             const [meta, w1] = await Promise.all([
@@ -787,7 +702,7 @@ builder.defineStreamHandler(async ({ type, id }) => {
                 return { streams: [] };
             }
 
-            const streams = buildStreams(allTorrents, baseUrl);
+            const streams = buildStreams(allTorrents);
             console.log(`[Stream] -> ${streams.length} movie streams (${allTorrents.length} raw)`);
             return { streams };
 
@@ -849,7 +764,7 @@ builder.defineStreamHandler(async ({ type, id }) => {
                 return { streams: [] };
             }
 
-            const streams = buildStreams(allTorrents, baseUrl);
+            const streams = buildStreams(allTorrents);
             console.log(`[Stream] -> ${streams.length} series streams (${allTorrents.length} raw)`);
             return { streams };
         }
