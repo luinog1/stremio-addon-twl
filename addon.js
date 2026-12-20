@@ -642,24 +642,6 @@ async function fetchStremioAddon(sourceName, baseUrl, type, id) {
 }
 
 // ─── Dedup + Build Streams ───────────────────────────────
-const QUALITY_RANKS = {
-    '2160P': 7, '4K': 7, 'UHD': 7,
-    '1080P': 6,
-    '720P': 5,
-    '480P': 4,
-    'BDRIP': 3, 'HDRIP': 3, 'WEBRIP': 3, 'WEB-DL': 3, 'BLURAY': 3, 'HDTV': 3,
-    '?': 1, 'CAM': 0, 'TS': 0, 'TELESYNC': 0,
-};
-
-function getQualityRank(qualityStr) {
-    if (!qualityStr) return 1;
-    const q = qualityStr.toUpperCase();
-    for (const [key, rank] of Object.entries(QUALITY_RANKS)) {
-        if (q.includes(key)) return rank;
-    }
-    return 1;
-}
-
 // ─── Stream Handler ──────────────────────────────────────
 builder.defineStreamHandler(async ({ type, id }) => {
     try {
