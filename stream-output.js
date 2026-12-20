@@ -100,7 +100,7 @@ function buildStreams(torrents) {
             description: displayDescription,
             seeders,
             behaviorHints: {
-                bingeGroup: `render-proxy-${quality}`,
+                bingeGroup: `twl-torrent-${quality}`,
                 ...(filename ? { filename } : {}),
             },
         };
