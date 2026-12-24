@@ -84,6 +84,49 @@ function formatSize(bytes) {
     return `${(num / (1024 ** 2)).toFixed(0)} MB`;
 }
 
+function parseSeederValue(value) {
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+        return Number.isSafeInteger(value) ? value : undefined;
+    }
+    if (typeof value !== 'string') return undefined;
+    const normalized = value.trim().replace(/,/g, '');
+    if (!/^\d+$/.test(normalized)) return undefined;
+    const parsed = Number(normalized);
+    return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
+function extractSeeders(...values) {
+    // Prefer structured numeric metadata before parsing human-readable labels.
+    for (const value of values.slice(0, 3)) {
+        const parsed = parseSeederValue(value);
+        if (parsed !== undefined) return { seeds: parsed, seedersKnown: true };
+    }
+
+    for (const value of values) {
+        if (typeof value !== 'string') continue;
+        const matches = [
+            value.match(/(?:👤|👥|seeders?|seeds?)\s*[:=]?\s*([\d,]+)/i),
+            value.match(/([\d,]+)\s*(?:seeders?|seeds?)/i),
+        ];
+        for (const match of matches) {
+            if (!match) continue;
+            const parsed = parseSeederValue(match[1]);
+            if (parsed !== undefined) return { seeds: parsed, seedersKnown: true };
+        }
+    }
+
+    return { seeds: 0, seedersKnown: false };
+}
+
+function extractSize(...values) {
+    for (const value of values) {
+        if (typeof value !== 'string') continue;
+        const match = value.match(/(?:💾|📦|\bsize\b)\s*[:=]?\s*([\d.,]+\s*(?:TB|GB|MB))/i);
+        if (match) return match[1].trim();
+    }
+    return '';
+}
+
 function parseQuality(title) {
     if (!title) return '?';
     const m = title.match(/(2160p|4K|UHD|1080p|720p|480p|CAM|TS|TELESYNC|HDRip|BDRip|WEB-?DL|WEB-?Rip|BluRay|HDTV)/i);
@@ -147,7 +190,7 @@ async function ytsImdbLookup(imdbId) {
                     codec: t.video_codec,
                     audio: t.audio_channels,
                     size: t.size || formatSize(t.size_bytes),
-                    seeds: t.seeds || 0,
+                    ...extractSeeders(t.seeds),
                     source: 'YTS',
                 })).filter(t => t.hash);
             }
@@ -178,7 +221,7 @@ async function ytsSearch(title, year) {
             codec: t.video_codec,
             audio: t.audio_channels,
             size: t.size || formatSize(t.size_bytes),
-            seeds: t.seeds || 0,
+            ...extractSeeders(t.seeds),
             source: 'YTS',
         })).filter(t => t.hash);
     } catch (e) { return []; }
@@ -203,7 +246,7 @@ async function tpbSearch(q, category = '201,207,208') {
                     hash: r.info_hash?.toLowerCase(),
                     title: r.name,
                     size: formatSize(r.size),
-                    seeds: parseInt(r.seeders) || 0,
+                    ...extractSeeders(r.seeders),
                     source: 'TPB',
                 }));
             } else {
@@ -215,7 +258,8 @@ async function tpbSearch(q, category = '201,207,208') {
                     hash: m.split('btih:')[1].toLowerCase(),
                     title: q,
                     source: 'TPB',
-                    seeds: 10,
+                    seeds: 0,
+                    seedersKnown: false,
                 }));
             }
         } catch (e) { /* try next */ }
@@ -241,7 +285,7 @@ async function tpbImdbLookup(imdbId) {
                 hash: r.info_hash?.toLowerCase(),
                 title: r.name,
                 size: formatSize(r.size),
-                seeds: parseInt(r.seeders) || 0,
+                ...extractSeeders(r.seeders),
                 source: 'TPB-Direct',
             })).filter(t => t.hash);
         } catch (e) { /* try next */ }
@@ -270,7 +314,7 @@ async function eztvSearch(imdbId, s, e) {
                 hash: t.hash?.toLowerCase(),
                 title: t.title,
                 size: t.size,
-                seeds: t.seeds || 0,
+                ...extractSeeders(t.seeds),
                 source: 'EZTV',
             })).filter(t => t.hash);
         } catch (err) { /* try next */ }
@@ -293,7 +337,8 @@ async function x1337Search(q) {
                 hash: m.split('btih:')[1].toLowerCase(),
                 title: q,
                 source: '1337x',
-                seeds: 5,
+                seeds: 0,
+                    seedersKnown: false,
             }));
         } catch (e) { /* try next */ }
     }
@@ -316,7 +361,8 @@ async function torrentGalaxySearch(q) {
                 hash: m.split('btih:')[1].toLowerCase(),
                 title: q,
                 source: 'TorrentGalaxy',
-                seeds: 5,
+                seeds: 0,
+                    seedersKnown: false,
             }));
         } catch (e) { /* try next */ }
     }
@@ -338,7 +384,8 @@ async function limeTorrentsSearch(q) {
                 hash: m.split('btih:')[1].toLowerCase(),
                 title: q,
                 source: 'LimeTorrents',
-                seeds: 3,
+                seeds: 0,
+                    seedersKnown: false,
             }));
         } catch (e) { /* try next */ }
     }
@@ -360,7 +407,8 @@ async function torrentFunkSearch(q) {
                 hash: m.split('btih:')[1].toLowerCase(),
                 title: q,
                 source: 'TorrentFunk',
-                seeds: 3,
+                seeds: 0,
+                    seedersKnown: false,
             }));
         } catch (e) { /* try next */ }
     }
@@ -382,7 +430,8 @@ async function torLockSearch(q) {
                 hash: m.split('btih:')[1].toLowerCase(),
                 title: q,
                 source: 'TorLock',
-                seeds: 3,
+                seeds: 0,
+                    seedersKnown: false,
             }));
         } catch (e) { /* try next */ }
     }
@@ -404,7 +453,7 @@ async function solidTorrentsSearch(q) {
                 hash: r.infoHash?.toLowerCase(),
                 title: r.title,
                 size: formatSize(r.size),
-                seeds: r.seeders || 0,
+                ...extractSeeders(r.seeders),
                 source: 'SolidTorrents',
             })).filter(t => t.hash);
         } catch (e) { /* try next */ }
@@ -425,7 +474,8 @@ async function btDigSearch(q) {
             const hashes = [...new Set(magnets.map(m => m.split('btih:')[1].toLowerCase()))];
             if (!hashes.length) continue;
             console.log(`${label} OK ${hashes.length} via ${mirror}`);
-            return hashes.slice(0, 30).map(h => ({ hash: h, title: q, seeds: 1, source: 'BTDig' }));
+            return hashes.slice(0, 30).map(h => ({ hash: h, title: q, seeds: 0,
+                    seedersKnown: false, source: 'BTDig' }));
         } catch (e) { /* try next */ }
     }
     return [];
@@ -445,7 +495,7 @@ async function nyaaRssSearch(q) {
             const hash = item.match(/<nyaa:infoHash>([\s\S]*?)<\/nyaa:infoHash>/)?.[1]?.toLowerCase();
             const size = item.match(/<nyaa:size>([\s\S]*?)<\/nyaa:size>/)?.[1] || '';
             const seeds = item.match(/<nyaa:seeders>([\s\S]*?)<\/nyaa:seeders>/)?.[1] || '0';
-            return { hash, title, size, seeds: parseInt(seeds), source: 'Nyaa' };
+            return { hash, title, size, ...extractSeeders(seeds), source: 'Nyaa' };
         }).filter(t => t.hash);
     } catch (e) { return []; }
 }
@@ -465,7 +515,8 @@ async function bitsearchSearch(q) {
             hash: h,
             title: `${q} - Bitsearch`,
             source: 'Bitsearch',
-            seeds: 5,
+            seeds: 0,
+                    seedersKnown: false,
         }));
     } catch (e) { return []; }
 }
@@ -486,7 +537,8 @@ async function torrentProjectSearch(q) {
                 hash: m.split('btih:')[1].toLowerCase(),
                 title: q,
                 source: 'TorrentProject',
-                seeds: 3,
+                seeds: 0,
+                    seedersKnown: false,
             }));
         } catch (e) { /* try next */ }
     }
@@ -497,7 +549,7 @@ async function torrentProjectSearch(q) {
 async function zooqleSearch(q) {
     const label = '[Zooqle]';
     try {
-        const url = `https://zooqle.com/search?q=${encodeURIComponent(userAgent)}`;
+        const url = `https://zooqle.com/search?q=${encodeURIComponent(q)}`;
         const r = await axios.get(url, getAxiosOpts());
         const html = r.data || '';
         const magnets = html.match(/magnet:\?xt=urn:btih:([a-zA-Z0-9]{32,40})/gi) || [];
@@ -507,7 +559,8 @@ async function zooqleSearch(q) {
             hash: m.split('btih:')[1].toLowerCase(),
             title: q,
             source: 'Zooqle',
-            seeds: 3,
+            seeds: 0,
+                    seedersKnown: false,
         }));
     } catch (e) { return []; }
 }
@@ -528,7 +581,8 @@ async function katSearch(q) {
                 hash: m.split('btih:')[1].toLowerCase(),
                 title: q,
                 source: 'KAT',
-                seeds: 3,
+                seeds: 0,
+                    seedersKnown: false,
             }));
         } catch (e) { /* try next */ }
     }
@@ -555,18 +609,13 @@ async function fetchTorrentio(type, id) {
             if (!streams.length) continue;
             console.log(`${label} OK ${streams.length} via ${baseUrl}`);
             return streams.map(s => {
-                const lines = s.title ? s.title.split('\n') : [];
-                const qualityMatch = s.name?.match(/(?:Torrentio|TorrentsDB)\s+(.+)/i);
-                const quality = qualityMatch ? qualityMatch[1] : '?';
-                let size = '';
-                let seeds = 0;
-                const sizeMatch = s.title?.match(/💾\s*([^\s\n]+)/u);
-                if (sizeMatch) size = sizeMatch[1].trim();
-                const seedsMatch = s.title?.match(/[👤👥]\s*(\d+)/u);
-                if (seedsMatch) seeds = parseInt(seedsMatch[1]);
-                const title = lines.length > 2 ? lines[2].trim() : lines.join(' ');
+                const lines = s.title ? s.title.split('\\n') : [];
                 const source = lines.length > 0 ? `Tio ${lines[0].trim()}` : 'Torrentio';
-                return { hash: s.infoHash?.toLowerCase(), title, quality, size, seeds, source };
+                const title = lines.length > 2 ? lines[2].trim() : lines.join(' ');
+                const quality = parseQuality(`${s.name || ''} ${s.title || ''}`);
+                const seedData = extractSeeders(s.seeders, s.seeds, s.title, s.name);
+                const size = extractSize(s.title, s.name);
+                return { hash: s.infoHash?.toLowerCase(), title, quality, size, ...seedData, source };
             }).filter(t => t.hash);
         } catch (e) { /* try next */ }
     }
@@ -628,15 +677,28 @@ async function fetchStremioAddon(sourceName, baseUrl, type, id) {
         if (!streams.length) return [];
         console.log(`${label} OK ${streams.length}`);
         return streams.map(s => {
-            const quality = parseQuality(s.name + ' ' + s.title);
-            let seeds = 0;
-            const seedsMatch = s.title?.match(/[]\s*(\d+)/i) || s.name?.match(/[]\s*(\d+)/i);
-            if (seedsMatch) seeds = parseInt(seedsMatch[1]);
-            let size = '';
-            const sizeMatch = s.title?.match(/[]\s*([^]+)/) || s.name?.match(/[]\s*([^]+)/);
-            if (sizeMatch) size = sizeMatch[1].trim();
-            const title = s.title?.split('\n')[0] || s.name || sourceName;
-            return { hash: s.infoHash?.toLowerCase(), title, quality, size, seeds, source: sourceName };
+            const rawMetadata = [s.name, s.title, s.description].filter(Boolean).join(' ');
+            const quality = parseQuality(rawMetadata);
+            const seedData = extractSeeders(
+                s.seeders,
+                s.seeds,
+                s.behaviorHints?.seeders,
+                s.title,
+                s.name,
+                s.description
+            );
+            const size = extractSize(s.title, s.name, s.description);
+            const title = s.title?.split('\\n')[0] || s.name || sourceName;
+            return {
+                hash: s.infoHash?.toLowerCase(),
+                title,
+                quality,
+                size,
+                ...seedData,
+                fileIdx: s.fileIdx ?? s.file_idx,
+                filename: s.behaviorHints?.filename,
+                source: sourceName,
+            };
         }).filter(t => t.hash);
     } catch (e) { return []; }
 }
